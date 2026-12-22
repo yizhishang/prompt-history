@@ -95,6 +95,12 @@ const timeLabel = (at: number) => {
   return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** 用户亲手关掉面板（右上角 ✕ 或 ctrl+x x），不是插件自己关的。 */
+export const isClosedByPerson = (e: {
+  id: string
+  origin?: { kind?: string }
+}) => e.id === PANE_ID && e.origin?.kind === 'person'
+
 /** 会话 id：未就绪时给空串，state 不接受 undefined。 */
 const sessionIdOf = async ($: EngineInterface) => {
   try {
@@ -346,6 +352,13 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // 用户点面板右上角的关闭按钮（或 ctrl+x x）：本会话不再自动弹回。
+  on('ui.close', async ($, e, next) => {
+    if (isClosedByPerson(e)) await update($, wanted, () => false)
+
+    return next(e)
+  })
+
   on('command.run', { command: 'prompt-history' }, async ($, e) => {
     const arg = (e.args ?? '').trim().toLowerCase()
 
@@ -406,7 +419,6 @@ export const register: Register = on => {
     const { Box, Button, Text } = $.ui.resolve(e)
 
     const mine = await read($, currentId)
-    const isDefaultVisible = await read($, defaultVisible)
     // 只列当前会话的输入；别的会话的记录不展示也不能点过去。
     const rows = (mine === ''
       ? []
@@ -442,18 +454,6 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column">
-        <Box flexDirection="row">
-          <Button
-            key="default"
-            plain
-            onPress={() => setDefault($, !isDefaultVisible)}
-          >
-            {isDefaultVisible ? '● 默认显示' : '○ 默认隐藏'}
-          </Button>
-          <Button key="hide" plain onPress={() => setWanted($, false)}>
-            {' ✕ 隐藏'}
-          </Button>
-        </Box>
         <Text dimColor>
           {rows.length === 0 ? '还没有记录' : `${rows.length} 条 · 点一条跳回去`}
         </Text>

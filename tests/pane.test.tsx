@@ -1,5 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { isClosedByPerson } from '../hooks/register.tsx'
+
 const PANE = {
   plugin: 'prompt-history',
   component: 'Pane',
@@ -178,46 +180,17 @@ test('/prompt-history on 只把默认改成显示，不动当前会话', async (
   expect(saved).toContain(true)
 })
 
-test('面板上的默认开关：只改默认值，store 跟着变', async ($, on) => {
-  const saved: unknown[] = []
-  on('store.set', { key: 'defaultVisible' }, (_, e, next) => {
-    saved.push(e.value)
-
-    return next(e)
+test('只有用户亲手关闭面板才算关闭', () => {
+  const close = (kind: 'person' | 'plugin' | 'unload', id = 'prompt-history') => ({
+    id,
+    origin: { kind },
   })
-  mock.store(on, { entries: [entry] })
 
-  const opened: string[] = []
-  stub(on, opened)
-
-  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.press({ key: 'default' })
-
-  expect(saved).toContain(true)
-  expect(await ui.find({ type: 'Button', key: 'default' })).toBeDefined()
-  await ui.unmount()
-})
-
-test('面板上的隐藏按钮：关掉当前面板', async ($, on) => {
-  mock.store(on, { entries: [entry], defaultVisible: true })
-
-  const closed: string[] = []
-  on('ui.close', (_, e, next) => {
-    closed.push(e.id)
-
-    return next(e)
-  })
-  stub(on)
-
-  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.press({ key: 'hide' })
-
-  expect(closed).toEqual(['prompt-history'])
-  await ui.unmount()
+  expect(isClosedByPerson(close('person'))).toBe(true)
+  // 插件自己关的（例如命令切换）和卸载都不是用户的操作。
+  expect(isClosedByPerson(close('plugin'))).toBe(false)
+  expect(isClosedByPerson(close('unload'))).toBe(false)
+  expect(isClosedByPerson(close('person', 'another-pane'))).toBe(false)
 })
 
 test('/prompt-history 不带参数：默认隐藏时手动打开面板', async ($, on) => {
