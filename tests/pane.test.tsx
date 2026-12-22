@@ -212,6 +212,27 @@ test('/prompt-history 不带参数：默认隐藏时手动打开面板', async (
   expect(out.text).toBe('输入历史面板已打开')
 })
 
+test('记录按日期分组，组头显示当天条数，行内时间只显示时分', async ($, on) => {
+  const at = (month: number, date: number, hour: number, minute: number) =>
+    new Date(2026, month - 1, date, hour, minute).getTime()
+  const latest = { ...entry, at: at(12, 22, 11, 28), uuid: 'row-a' }
+  const earlier = { ...entry, at: at(12, 22, 11, 27), uuid: 'row-b' }
+  const yesterday = { ...entry, at: at(12, 21, 22, 10), uuid: 'row-c' }
+  mock.store(on, { entries: [yesterday, earlier, latest] })
+  stub(on)
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await ui.find({ type: 'Text', text: '12/22 · 2 条' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '12/21 · 1 条' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '11:28' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '22:10' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /12\/22 11:28/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('记下本会话里本人提交的输入，注入的行不记', async ($, on) => {
   mock.store(on, {})
   mock.clock(on, { now: 1700000000000 })

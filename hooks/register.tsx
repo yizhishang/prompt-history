@@ -89,10 +89,16 @@ const textOf = (message: unknown) => {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-const timeLabel = (at: number) => {
+const dayLabel = (at: number) => {
   const date = new Date(at)
 
-  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())}`
+}
+
+const clockLabel = (at: number) => {
+  const date = new Date(at)
+
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 /** 用户亲手关掉面板（右上角 ✕ 或 ctrl+x x），不是插件自己关的。 */
@@ -428,11 +434,21 @@ export const register: Register = on => {
       .reverse()
       .map(one => ({
         entry: one,
-        time: timeLabel(one.at),
+        day: dayLabel(one.at),
+        time: clockLabel(one.at),
         text: one.text.slice(0, MAX_TEXT),
       }))
 
-    const room = Math.max(8, (e.props.bodyColumns ?? PANE_COLUMNS) - 14)
+    const groups: { day: string; rows: typeof rows }[] = []
+
+    for (const row of rows) {
+      const last = groups[groups.length - 1]
+
+      if (last !== undefined && last.day === row.day) last.rows.push(row)
+      else groups.push({ day: row.day, rows: [row] })
+    }
+
+    const room = Math.max(8, (e.props.bodyColumns ?? PANE_COLUMNS) - 8)
 
     lastRenderAt = Date.now()
     seenPlacement = e.props.placement
@@ -458,15 +474,20 @@ export const register: Register = on => {
           {rows.length === 0 ? '还没有记录' : `${rows.length} 条 · 点一条跳回去`}
         </Text>
         <Box flexDirection="column" overflowY="scroll">
-          {rows.map(row => (
-            <Button
-              key={String(row.entry.at)}
-              plain
-              onPress={() => jump($, row.entry)}
-            >
-              <Text dimColor>{row.time}</Text>
-              {` ${clip(row.text, room)}`}
-            </Button>
+          {groups.map(group => (
+            <Box key={`day-${group.day}`} flexDirection="column">
+              <Text dimColor>{`${group.day} · ${group.rows.length} 条`}</Text>
+              {group.rows.map(row => (
+                <Button
+                  key={String(row.entry.at)}
+                  plain
+                  onPress={() => jump($, row.entry)}
+                >
+                  <Text dimColor>{row.time}</Text>
+                  {` ${clip(row.text, room)}`}
+                </Button>
+              ))}
+            </Box>
           ))}
         </Box>
       </Box>
