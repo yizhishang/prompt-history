@@ -1,6 +1,6 @@
 {
   "name": "prompt-history",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "终端右侧停靠输入历史面板，列出每轮输入，点一条把对话滚回那条输入的位置",
   "types": "./types/index.d.ts"
 }
