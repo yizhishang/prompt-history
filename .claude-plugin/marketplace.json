@@ -1,0 +1,12 @@
+{
+  "name": "prompt-history",
+  "owner": { "name": "yizhishang" },
+  "metadata": { "description": "prompt-history: 输入历史面板" },
+  "plugins": [
+    {
+      "name": "prompt-history",
+      "source": "./",
+      "description": "终端右侧停靠输入历史面板，列出每轮输入，点一条把对话滚回那条输入的位置"
+    }
+  ]
+}

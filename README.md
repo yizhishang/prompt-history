@@ -2,6 +2,14 @@
 
 Claude Code 右侧停靠一个输入历史面板，列出你每一轮发给 Claude 的输入；点一条，对话就滚回那轮输入的位置。
 
+## 安装
+
+```bash
+/plugin install prompt-history --marketplace yizhishang/prompt-history
+```
+
+提示 `Add marketplace?` 时按 `y`，再选安装范围（scope）。
+
 ## 它做什么
 
 - 每次你按 Enter 提交消息（终端输入，或 Remote Control 手机端），面板记下原文、时间和它所在的会话。
