@@ -11,7 +11,8 @@ const PANE_ID = 'prompt-history'
 const PANE_TITLE = '输入历史'
 const PANE_COLUMNS = 34
 const MAX_ENTRIES = 400
-const MAX_SHOWN = 200
+/** 默认展开最近几天的记录（含今天） */
+const RECENT_DAYS = 3
 const MAX_TEXT = 80
 
 let probed = false
@@ -37,6 +38,11 @@ const defaultVisible = atom(
 const wanted = atom(
   { plugin: 'prompt-history', key: 'wanted' } as const,
   DEFAULT_VISIBLE,
+)
+/** 本会话是否展开了超过最近 3 天的更早记录 */
+const showOlder = atom(
+  { plugin: 'prompt-history', key: 'showOlder' } as const,
+  false,
 )
 
 /** 读回一条记录；上一版存的 messageId 补成这一版的 uuid。 */
@@ -100,6 +106,25 @@ const clockLabel = (at: number) => {
 
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
+
+/** 本地零点时间戳，用来按自然日比较。 */
+const dayStart = (at: number) => {
+  const date = new Date(at)
+  date.setHours(0, 0, 0, 0)
+
+  return date.getTime()
+}
+
+/** 最近 RECENT_DAYS 天（含今天）的起点，更早的算历史。 */
+const recentCutoff = (now: number) => {
+  const date = new Date(dayStart(now))
+  date.setDate(date.getDate() - (RECENT_DAYS - 1))
+
+  return date.getTime()
+}
+
+const toggleOlder = ($: EngineInterface) =>
+  update($, showOlder, open => !open)
 
 /** 用户亲手关掉面板（右上角 ✕ 或 ctrl+x x），不是插件自己关的。 */
 export const isClosedByPerson = (e: {
@@ -318,6 +343,7 @@ export const register: Register = on => {
     })
 
     await update($, currentId, () => '')
+    await update($, showOlder, () => false)
     await syncCurrentId($)
 
     await loadEntries($)
@@ -344,6 +370,7 @@ export const register: Register = on => {
 
     if (out.id !== undefined) {
       await update($, currentId, () => '')
+      await update($, showOlder, () => false)
       await syncCurrentId($)
       await loadEntries($)
     }
@@ -428,27 +455,58 @@ export const register: Register = on => {
     // 只列当前会话的输入；别的会话的记录不展示也不能点过去。
     const rows = (mine === ''
       ? []
-      : (await read($, entries)).filter(one => one.sessionId === mine)
+      : (await read($, entries))
+          .filter(one => one.sessionId === mine)
+          .reverse()
+          .map(one => ({
+            entry: one,
+            start: dayStart(one.at),
+            day: dayLabel(one.at),
+            time: clockLabel(one.at),
+            text: one.text.slice(0, MAX_TEXT),
+          }))
     )
-      .slice(-MAX_SHOWN)
-      .reverse()
-      .map(one => ({
-        entry: one,
-        day: dayLabel(one.at),
-        time: clockLabel(one.at),
-        text: one.text.slice(0, MAX_TEXT),
-      }))
 
-    const groups: { day: string; rows: typeof rows }[] = []
+    const groups: {
+      start: number
+      day: string
+      rows: typeof rows
+    }[] = []
 
     for (const row of rows) {
       const last = groups[groups.length - 1]
 
-      if (last !== undefined && last.day === row.day) last.rows.push(row)
-      else groups.push({ day: row.day, rows: [row] })
+      if (last !== undefined && last.start === row.start) last.rows.push(row)
+      else groups.push({ start: row.start, day: row.day, rows: [row] })
     }
 
+    const cutoff = recentCutoff(await $.clock.now())
+    const recent = groups.filter(group => group.start >= cutoff)
+    const older = groups.filter(group => group.start < cutoff)
+    const olderCount = older.reduce((sum, group) => sum + group.rows.length, 0)
+    const olderOpen = await read($, showOlder)
+
     const room = Math.max(8, (e.props.bodyColumns ?? PANE_COLUMNS) - 8)
+
+    const renderGroup = (group: {
+      start: number
+      day: string
+      rows: typeof rows
+    }) => (
+      <Box key={`day-${group.start}`} flexDirection="column">
+        <Text dimColor>{`${group.day} · ${group.rows.length} 条`}</Text>
+        {group.rows.map(row => (
+          <Button
+            key={String(row.entry.at)}
+            plain
+            onPress={() => jump($, row.entry)}
+          >
+            <Text dimColor>{row.time}</Text>
+            {` ${clip(row.text, room)}`}
+          </Button>
+        ))}
+      </Box>
+    )
 
     lastRenderAt = Date.now()
     seenPlacement = e.props.placement
@@ -474,21 +532,19 @@ export const register: Register = on => {
           {rows.length === 0 ? '还没有记录' : `${rows.length} 条 · 点一条跳回去`}
         </Text>
         <Box flexDirection="column" overflowY="scroll">
-          {groups.map(group => (
-            <Box key={`day-${group.day}`} flexDirection="column">
-              <Text dimColor>{`${group.day} · ${group.rows.length} 条`}</Text>
-              {group.rows.map(row => (
-                <Button
-                  key={String(row.entry.at)}
-                  plain
-                  onPress={() => jump($, row.entry)}
-                >
-                  <Text dimColor>{row.time}</Text>
-                  {` ${clip(row.text, room)}`}
-                </Button>
-              ))}
+          {recent.map(renderGroup)}
+          {older.length > 0 && (
+            <Box flexDirection="column">
+              <Button key="older-toggle" plain onPress={() => toggleOlder($)}>
+                <Text dimColor>
+                  {olderOpen
+                    ? `▾ 收起更早的 ${olderCount} 条`
+                    : `▸ 更早 · ${olderCount} 条（${older.length} 天）`}
+                </Text>
+              </Button>
+              {olderOpen && older.map(renderGroup)}
             </Box>
-          ))}
+          )}
         </Box>
       </Box>
     )

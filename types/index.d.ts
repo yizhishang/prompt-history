@@ -18,6 +18,8 @@ declare module 'claude-code' {
       defaultVisible: boolean
       /** 本会话里面板该不该显示，turn.start 靠它重试开窗 */
       wanted: boolean
+      /** 本会话是否展开了早于最近 3 天的记录 */
+      showOlder: boolean
     }
   }
 }

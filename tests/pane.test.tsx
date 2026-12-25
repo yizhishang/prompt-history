@@ -27,7 +27,9 @@ const stub = (
   on: Parameters<typeof mock.store>[0],
   opened?: string[],
   sid = { value: 'session-now' },
+  now = entry.at,
 ) => {
+  mock.clock(on, { now })
   on('command.register', () => ({ value: { command: 'prompt-history' } }))
   on('ui.panes', () => ({ value: [] }))
   on('ui.open', (_, e) => {
@@ -219,7 +221,7 @@ test('记录按日期分组，组头显示当天条数，行内时间只显示�
   const earlier = { ...entry, at: at(12, 22, 11, 27), uuid: 'row-b' }
   const yesterday = { ...entry, at: at(12, 21, 22, 10), uuid: 'row-c' }
   mock.store(on, { entries: [yesterday, earlier, latest] })
-  stub(on)
+  stub(on, undefined, undefined, at(12, 22, 12, 0))
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
@@ -233,9 +235,66 @@ test('记录按日期分组，组头显示当天条数，行内时间只显示�
   await ui.unmount()
 })
 
+test('默认只展开最近 3 天，更早的记录折叠，点开关展开/收起', async ($, on) => {
+  const at = (month: number, date: number, hour: number, minute: number) =>
+    new Date(2026, month - 1, date, hour, minute).getTime()
+  const today = { ...entry, at: at(12, 25, 10, 0), uuid: 'row-today' }
+  const twoDaysAgo = { ...entry, at: at(12, 23, 9, 0), uuid: 'row-2' }
+  const threeDaysAgo = { ...entry, at: at(12, 22, 23, 59), uuid: 'row-3' }
+  const longAgo = { ...entry, at: at(12, 20, 8, 0), uuid: 'row-old' }
+  mock.store(on, { entries: [longAgo, threeDaysAgo, twoDaysAgo, today] })
+  stub(on, undefined, undefined, at(12, 25, 12, 0))
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await ui.find({ type: 'Text', text: '12/25 · 1 条' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '12/23 · 1 条' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '12/22 · 1 条' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '12/20 · 1 条' })).toBeUndefined()
+  expect(
+    await ui.find({ type: 'Text', text: /更早 · 2 条（2 天）/ }),
+  ).toBeDefined()
+
+  await ui.press({ key: 'older-toggle' })
+
+  expect(await ui.find({ type: 'Text', text: '12/22 · 1 条' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '12/20 · 1 条' })).toBeDefined()
+  expect(
+    await ui.find({ type: 'Text', text: /收起更早的 2 条/ }),
+  ).toBeDefined()
+
+  await ui.press({ key: 'older-toggle' })
+
+  expect(await ui.find({ type: 'Text', text: '12/22 · 1 条' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '12/25 · 1 条' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('记录全都超过 3 天时只剩折叠开关，点开能看历史', async ($, on) => {
+  const at = (month: number, date: number, hour: number) =>
+    new Date(2026, month - 1, date, hour, 0).getTime()
+  const old = { ...entry, at: at(12, 15, 9), uuid: 'row-old' }
+  mock.store(on, { entries: [old] })
+  stub(on, undefined, undefined, at(12, 25, 12))
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await ui.find({ type: 'Text', text: /还没有记录/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: '12/15 · 1 条' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /更早 · 1 条（1 天）/ })).toBeDefined()
+
+  await ui.press({ key: 'older-toggle' })
+
+  expect(await ui.find({ type: 'Text', text: '12/15 · 1 条' })).toBeDefined()
+  await ui.unmount()
+})
+
 test('记下本会话里本人提交的输入，注入的行不记', async ($, on) => {
   mock.store(on, {})
-  mock.clock(on, { now: 1700000000000 })
   stub(on)
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
