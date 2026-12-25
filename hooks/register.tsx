@@ -501,8 +501,7 @@ export const register: Register = on => {
             plain
             onPress={() => jump($, row.entry)}
           >
-            <Text dimColor>{row.time}</Text>
-            {` ${clip(row.text, room)}`}
+            <Text dimColor>{`${row.time} ${clip(row.text, room)}`}</Text>
           </Button>
         ))}
       </Box>
