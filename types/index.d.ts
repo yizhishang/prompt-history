@@ -20,6 +20,8 @@ declare module 'claude-code' {
       wanted: boolean
       /** 本会话是否展开了早于最近 3 天的记录 */
       showOlder: boolean
+      /** 当前对话里的消息 uuid（含续接前的旧会话） */
+      conversationUuids: string[]
     }
   }
 }

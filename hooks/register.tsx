@@ -44,6 +44,11 @@ const showOlder = atom(
   { plugin: 'prompt-history', key: 'showOlder' } as const,
   false,
 )
+/** 当前对话（含续接前的旧会话）里出现过的消息 uuid */
+const conversationUuids = atom(
+  { plugin: 'prompt-history', key: 'conversationUuids' } as const,
+  [] as string[],
+)
 
 /** 读回一条记录；上一版存的 messageId 补成这一版的 uuid。 */
 const toEntry = (value: unknown): Entry | undefined => {
@@ -148,6 +153,30 @@ const syncCurrentId = async ($: EngineInterface) => {
   const id = await sessionIdOf($)
 
   await update($, currentId, () => id)
+}
+
+/**
+ * 续接到新会话时 Claude Code 会换 session id，但旧对话的消息连同 uuid 一起
+ * 带进新会话。把当前对话里的消息 uuid 读进 state，用来认回旧会话的记录。
+ */
+const syncConversation = async ($: EngineInterface) => {
+  const rows = await ($.session.messages as unknown as (
+    args?: Record<string, unknown>,
+  ) => Promise<unknown>)({ last: MAX_ENTRIES * 5 })
+    .catch(() => $.session.messages())
+    .catch(() => undefined)
+
+  if (!Array.isArray(rows)) return
+
+  const uuids: string[] = []
+
+  for (const row of rows) {
+    if (typeof row !== 'object' || row === null) continue
+    const uuid = (row as { uuid?: unknown }).uuid
+    if (typeof uuid === 'string' && uuid !== '') uuids.push(uuid)
+  }
+
+  await update($, conversationUuids, () => uuids.slice(-MAX_ENTRIES * 5))
 }
 
 const cellWidth = (ch: string) => {
@@ -345,6 +374,7 @@ export const register: Register = on => {
     await update($, currentId, () => '')
     await update($, showOlder, () => false)
     await syncCurrentId($)
+    await syncConversation($)
 
     await loadEntries($)
 
@@ -372,6 +402,7 @@ export const register: Register = on => {
       await update($, currentId, () => '')
       await update($, showOlder, () => false)
       await syncCurrentId($)
+      await syncConversation($)
       await loadEntries($)
     }
 
@@ -379,6 +410,7 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
+    await syncConversation($)
     if (await read($, wanted)) await openPane($, 'turn').catch(() => {})
     await sample($)
 
@@ -452,20 +484,22 @@ export const register: Register = on => {
     const { Box, Button, Text } = $.ui.resolve(e)
 
     const mine = await read($, currentId)
-    // 只列当前会话的输入；别的会话的记录不展示也不能点过去。
-    const rows = (mine === ''
-      ? []
-      : (await read($, entries))
-          .filter(one => one.sessionId === mine)
-          .reverse()
-          .map(one => ({
-            entry: one,
-            start: dayStart(one.at),
-            day: dayLabel(one.at),
-            time: clockLabel(one.at),
-            text: one.text.slice(0, MAX_TEXT),
-          }))
-    )
+    const known = new Set(await read($, conversationUuids))
+    // 只列当前对话的输入：本会话的记录，以及续接到新会话时带过来的旧会话记录。
+    const rows = (await read($, entries))
+      .filter(
+        one =>
+          (mine !== '' && one.sessionId === mine) ||
+          (one.uuid !== '' && known.has(one.uuid)),
+      )
+      .reverse()
+      .map(one => ({
+        entry: one,
+        start: dayStart(one.at),
+        day: dayLabel(one.at),
+        time: clockLabel(one.at),
+        text: one.text.slice(0, MAX_TEXT),
+      }))
 
     const groups: {
       start: number

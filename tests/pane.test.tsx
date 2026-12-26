@@ -28,6 +28,7 @@ const stub = (
   opened?: string[],
   sid = { value: 'session-now' },
   now = entry.at,
+  messages: { role: string; text: string; uuid?: string }[] = [],
 ) => {
   mock.clock(on, { now })
   on('command.register', () => ({ value: { command: 'prompt-history' } }))
@@ -39,6 +40,7 @@ const stub = (
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: sid.value }))
+  on('session.messages', () => ({ value: messages }))
   on('ui.toast', () => ({ value: undefined }))
 }
 
@@ -115,6 +117,34 @@ test('会话换了之后只列新会话的输入', async ($, on) => {
   expect(await after.find({ type: 'Button', key: String(fresh.at) })).toBeDefined()
   expect(await after.find({ type: 'Button', key: String(entry.at) })).toBeUndefined()
   await after.unmount()
+})
+
+test('续接到新会话后，旧会话里同一对话的输入仍然显示', async ($, on) => {
+  const carried = {
+    text: '旧会话里的提问',
+    at: 1700000000000,
+    sessionId: 'session-old',
+    uuid: 'row-carried',
+  }
+  const other = {
+    text: '别的对话的提问',
+    at: 1700000000001,
+    sessionId: 'session-other',
+    uuid: 'row-other',
+  }
+  mock.store(on, { entries: [carried, other] })
+  stub(on, undefined, { value: 'session-new' }, carried.at, [
+    { role: 'user', text: '旧会话里的提问', uuid: 'row-carried' },
+    { role: 'assistant', text: '回答', uuid: 'row-answer' },
+  ])
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect(await ui.find({ type: 'Button', key: String(carried.at) })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: String(other.at) })).toBeUndefined()
+  await ui.unmount()
 })
 
 test('点本会话的一条，定位不了就把输入填回输入框，不切换会话', async ($, on) => {
