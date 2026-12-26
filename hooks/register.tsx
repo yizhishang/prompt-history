@@ -528,7 +528,7 @@ export const register: Register = on => {
       rows: typeof rows
     }) => (
       <Box key={`day-${group.start}`} flexDirection="column">
-        <Text dimColor>{`${group.day} · ${group.rows.length} 条`}</Text>
+        <Text color="#61afef">{`${group.day} · ${group.rows.length} 条`}</Text>
         {group.rows.map(row => (
           <Button
             key={String(row.entry.at)}
